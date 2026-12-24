@@ -1,5 +1,21 @@
 # syntax=docker/dockerfile:1
-FROM ghcr.io/astral-sh/uv:0.14-python3.14-trixie-slim
+FROM ghcr.io/astral-sh/uv:0.14 AS uv
+
+FROM python:3.14-alpine AS base
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv
+ENV VIRTUAL_ENV=/opt/venv
+ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
+
+FROM base AS dependencies
+WORKDIR /app/
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=cache,target=/root/.cache/uv \
+    --mount=source=pyproject.toml,target=pyproject.toml \
+    --mount=source=uv.lock,target=uv.lock \
+    --mount=source=README.md,target=README.md \
+    UV_LINK_MODE=copy uv sync --frozen --no-build --no-dev --no-install-project --python python --no-python-downloads
+
+FROM base
 
 # CI args
 ARG BRANCH
@@ -10,44 +26,38 @@ ARG COMMIT
 ENV BRANCH=${BRANCH}
 ENV BUILD_VERSION=${BUILD_VERSION}
 ENV COMMIT=${COMMIT}
-ENV UV_PROJECT_ENVIRONMENT=/opt/venv
-ENV VIRTUAL_ENV=/opt/venv
-ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
 
-SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+SHELL ["/bin/sh", "-o", "pipefail", "-c"]
 
 VOLUME /data
-WORKDIR /app/
 
-# Copy only necessary files for installation and runtime
-COPY pyproject.toml uv.lock README.md ./
-COPY src/ src/
-COPY assets/ assets/
-
-RUN <<_SETUP
-#!/bin/bash
+# Assemble the runtime files and set ownership in the same image layer.
+RUN --mount=source=.,target=/build-src \
+    --mount=from=dependencies,source=/opt/venv,target=/build-venv <<_SETUP
+#!/bin/sh
 set -e
 
 # install system dependencies
-apt-get update -y
-apt-get install -y --no-install-recommends git
-apt-get clean
-rm -rf /var/lib/apt/lists/*
+apk add --no-cache git
 
 # create non-root user
-useradd -m -u 1000 -s /bin/bash supportbot
+addgroup -g 1000 supportbot
+adduser -D -u 1000 -G supportbot -s /bin/sh supportbot
+
+mkdir -p /app /data
+cp -a /build-src/pyproject.toml /build-src/uv.lock /build-src/README.md \
+  /build-src/src /build-src/assets /app/
+cp -a /build-venv "${VIRTUAL_ENV}"
 
 # write the version to the version file
 printf '%s\n' '"""Version information for support-bot."""' '' "__version__ = \"${BUILD_VERSION}\"" \
-  > src/common/version.py
-
-# install python dependencies
-uv sync --frozen --no-build --no-dev --no-install-project --python python --no-python-downloads
+  > /app/src/common/version.py
 
 # set ownership of app and data directories
-mkdir -p /data
 chown -R supportbot:supportbot /app /data "${VIRTUAL_ENV}"
 _SETUP
+
+WORKDIR /app/
 
 # switch to non-root user
 USER 1000

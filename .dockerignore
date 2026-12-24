@@ -17,6 +17,7 @@ tests/
 venv/
 
 # python
+**/__pycache__/
 *.egg-info/
 build/
 
