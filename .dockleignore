@@ -1,3 +1,3 @@
-# Dockle v0.4.15 flags apt-get dist-clean in the Debian base image.
-# Remove once CI uses a release containing https://github.com/goodwithtech/dockle/pull/293.
-DKL-DI-0005
+# Dockle flags apk add --no-network in the official Python Alpine base image.
+# Remove when CI uses a Dockle release that handles https://github.com/goodwithtech/dockle/issues/222.
+DKL-DI-0004
