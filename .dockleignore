@@ -1,3 +1,7 @@
 # Dockle flags apk add --no-network in the official Python Alpine base image.
 # Remove when CI uses a Dockle release that handles https://github.com/goodwithtech/dockle/issues/222.
 DKL-DI-0004
+
+# This host check requires Docker Content Trust, which Docker Hub retired on December 8, 2026.
+# https://www.docker.com/blog/docker-content-trust-retirement-and-migration-guidance/
+CIS-DI-0005

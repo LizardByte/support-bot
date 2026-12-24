@@ -62,4 +62,7 @@ WORKDIR /app/
 # switch to non-root user
 USER 1000
 
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
+  CMD ["python", "-m", "src.common.healthcheck"]
+
 CMD ["python", "-m", "src"]
