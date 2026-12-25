@@ -25,7 +25,7 @@ def test_get_bot_avatar(github_email):
     assert url.startswith('https://www.gravatar.com/avatar/')
 
 
-def test_get_avatar_bytes(github_email, mocker):
+def test_get_avatar_bytes(github_email, mocker, live_services):
     mocker.patch('src.common.common.avatar', common.get_bot_avatar(gravatar=github_email))
     avatar_bytes = common.get_avatar_bytes()
     assert avatar_bytes

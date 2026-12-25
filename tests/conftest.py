@@ -1,7 +1,8 @@
 # standard imports
 import asyncio
-import os
+from importlib import import_module
 import time
+from unittest.mock import Mock, patch
 
 # lib imports
 import dotenv
@@ -12,12 +13,30 @@ from src.common import globals
 
 dotenv.load_dotenv(override=False)  # environment secrets take priority over .env file
 
-# import after env loaded
-from src.discord_bot import bot as d_bot  # noqa: E402
+
+def pytest_addoption(parser):
+    parser.addoption('--offline', action='store_true', help='Skip tests that require live services.')
+
+
+def pytest_configure(config):
+    if config.getoption('--offline'):
+        # The Discord views load the default documentation projects at import time.
+        response = Mock()
+        response.json.return_value = []
+        with patch('requests.get', return_value=response):
+            import_module('src.discord_bot.views')
 
 
 @pytest.fixture(scope='session')
-def discord_bot():
+def live_services(request):
+    if request.config.getoption('--offline'):
+        pytest.skip('requires a live service')
+
+
+@pytest.fixture(scope='session')
+def discord_bot(live_services):
+    from src.discord_bot import bot as d_bot
+
     bot = d_bot.Bot()
     bot.start_threaded()
     globals.DISCORD_BOT = bot
@@ -58,12 +77,8 @@ def discord_db_users(discord_bot):
 
 
 @pytest.fixture
-def no_github_token():
-    og_token = os.getenv('GITHUB_TOKEN')
-    del os.environ['GITHUB_TOKEN']
-    yield
-
-    os.environ['GITHUB_TOKEN'] = og_token
+def no_github_token(monkeypatch):
+    monkeypatch.delenv('GITHUB_TOKEN', raising=False)
 
 
 @pytest.fixture(scope="session")

@@ -15,6 +15,31 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=source=README.md,target=README.md \
     UV_LINK_MODE=copy uv sync --frozen --no-build --no-dev --no-install-project --python python --no-python-downloads
 
+FROM dependencies AS tests
+WORKDIR /workspace/
+RUN apk add --no-cache git
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=cache,target=/root/.cache/uv \
+    --mount=source=pyproject.toml,target=pyproject.toml \
+    --mount=source=uv.lock,target=uv.lock \
+    --mount=source=README.md,target=README.md \
+    UV_LINK_MODE=copy uv sync --locked --no-build --no-install-project --extra dev --python python --no-python-downloads
+
+COPY pyproject.toml ./
+COPY src/ src/
+COPY assets/ assets/
+COPY tests/ tests/
+
+# Replay the Reddit cassettes with placeholder credentials.
+RUN --network=none GITHUB_PYTEST=true \
+    GRAVATAR_EMAIL=pytest@example.invalid \
+    praw_check_for_updates=false \
+    PRAW_CLIENT_ID=pytest \
+    PRAW_CLIENT_SECRET=pytest \
+    REDDIT_USERNAME=pytest \
+    REDDIT_PASSWORD=pytest \
+    python -m pytest --offline tests && touch /pytest-passed
+
 FROM base
 
 # CI args
@@ -31,8 +56,9 @@ SHELL ["/bin/sh", "-o", "pipefail", "-c"]
 
 VOLUME /data
 
-# Assemble the runtime files and set ownership in the same image layer.
+# Require pytest to pass before assembling the runtime image.
 RUN --mount=source=.,target=/build-src \
+    --mount=from=tests,source=/pytest-passed,target=/pytest-passed \
     --mount=from=dependencies,source=/opt/venv,target=/build-venv <<_SETUP
 #!/bin/sh
 set -e
