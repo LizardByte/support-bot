@@ -3,6 +3,7 @@
 
 # standard imports
 from base64 import b64encode
+from contextlib import nullcontext
 import inspect
 import json
 import logging
@@ -66,21 +67,12 @@ def sanitize_tokens(
         )
 
 
-def patch_content_length(
+def remove_content_length(
     interaction: cassette.cassette.Interaction,
-    current_cassette: cassette.cassette.Cassette,
+        _current_cassette: cassette.cassette.Cassette,
 ):
-    """Fix the Content-Length header in the response after sanitizing tokens."""
-    request_uri = interaction.data['request']['uri']
-    response = interaction.data['response']
-
-    # # We only care about requests that generate an access token.
-    if ('api/v1/access_token' not in request_uri or
-            response['status']['code'] != 200):
-        return
-    body = response['body']['string']
-    content_length = len(body.encode('utf-8'))
-    response['headers']['Content-Length'] = [str(content_length)]
+    """Let replayed responses end at EOF after placeholders change the body length."""
+    interaction.data['response']['headers'].pop('Content-Length', None)
 
 
 def get_placeholders(bot: Bot) -> dict[str, str]:
@@ -115,22 +107,35 @@ def get_placeholders(bot: Bot) -> dict[str, str]:
 
 class TestBot:
     @pytest.fixture(scope='session')
-    def bot(self):
-        return Bot(
-            user_agent='praw:dev.lizardbyte.app.support-bot.test-suite:v1 (by /r/LizardByte)',
-        )
+    def bot(self, request):
+        offline = request.config.getoption('--offline')
+        # The startup migration looks up the subreddit before Betamax can replay requests.
+        with patch.object(Bot, 'migrate_reddit_ranks') if offline else nullcontext():
+            bot = Bot(
+                user_agent='praw:dev.lizardbyte.app.support-bot.test-suite:v1 (by /r/LizardByte)',
+            )
+        with pytest.MonkeyPatch.context() as monkeypatch:
+            if offline:
+                # These cassettes start after Reddit authentication.
+                bot.subreddit.id = 'pytest-subreddit'
+                authorizer = bot.reddit._core.authorizer
+                monkeypatch.setattr(authorizer, 'access_token', 'pytest-cassette-token')
+                monkeypatch.setattr(authorizer, 'is_valid', lambda: True)
+            yield bot
 
     @pytest.fixture(scope='session', autouse=True)
-    def betamax_config(self, bot):
+    def betamax_config(self, bot, request):
         record_mode = 'none' if os.environ.get('GITHUB_PYTEST', '').lower() == 'true' else 'once'
         record_mode = 'all' if os.environ.get('FORCE_BETAMAX_UPDATE', '').lower() == 'true' else record_mode
+        if request.config.getoption('--offline'):
+            record_mode = 'none'
 
         with Betamax.configure() as config:
             config.cassette_library_dir = 'tests/fixtures/cassettes'
             config.default_cassette_options['record_mode'] = record_mode
             config.default_cassette_options['serialize_with'] = 'prettyjson'
             config.before_record(callback=sanitize_tokens)
-            config.before_playback(callback=patch_content_length)
+            config.before_playback(callback=remove_content_length)
 
             # Add placeholders for sensitive information.
             for key, value in get_placeholders(bot).items():
@@ -173,7 +178,13 @@ class TestBot:
                 }):
             assert bot.validate_env()
 
-    def test_process_comment(self, bot, recorder, request, slash_command_comment):
+    def test_process_comment(self, bot, recorder, request, slash_command_comment, tmp_path, monkeypatch):
+        if request.config.getoption('--offline'):
+            project_dir = tmp_path / 'sunshine'
+            project_dir.mkdir()
+            (project_dir / 'vban.md').write_text('Test VBAN documentation', encoding='utf-8')
+            monkeypatch.setattr(bot, 'commands_dir', tmp_path)
+
         with recorder.use_cassette(request.node.name):
             bot.process_comment(comment=slash_command_comment)
 
