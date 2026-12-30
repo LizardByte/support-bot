@@ -1,4 +1,5 @@
 # standard imports
+from copy import copy
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call
 
@@ -23,6 +24,7 @@ def solution():
         'available_tags': [
             {'id': 10, 'name': 'linux', 'emoji_name': None},
             {'id': 11, 'name': 'Unsolved', 'emoji_name': None},
+            {'id': 13, 'name': 'windows', 'emoji_name': None},
             {'id': 12, 'name': 'solved', 'emoji_name': '✅'},
         ],
     })
@@ -187,6 +189,55 @@ async def test_missing_bot_permission_leaves_thread_untouched(solution, permissi
     assert ctx.respond.await_args.kwargs['ephemeral']
     assert permission.replace('_', ' ').title() in ctx.respond.await_args.args[0]
     assert not http.mock_calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('title,tag_ids', [
+    ('Revised question', [10, 11]),
+    ('Question', [10, 11, 13]),
+    ('Revised question', [10, 11, 13]),
+])
+async def test_thread_edits_during_pin_cancel_solution(solution, title, tag_ids):
+    cog, ctx, message, http = solution
+
+    def update_thread(*args, **kwargs):
+        # Pycord applies gateway updates to the cached thread while the pin request is pending.
+        ctx.channel._update({'name': title, 'applied_tags': tag_ids})
+
+    http.pin_message.side_effect = update_thread
+    await cog.mark_as_solution.callback(cog, ctx, message)
+
+    http.edit_channel.assert_not_awaited()
+    http.unpin_message.assert_awaited_once_with(4, 6, reason='Could not mark solution')
+    http.remove_own_reaction.assert_awaited_once_with(4, 6, '✅')
+    assert 'try again' in ctx.edit.await_args.kwargs['content']
+    assert not cog._solving
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('replace_cached_thread', [False, True])
+async def test_thread_edit_preserves_existing_pin_and_reaction_on_retry(solution, replace_cached_thread):
+    cog, ctx, message, http = solution
+    message.pinned = True
+    message.reactions = [SimpleNamespace(me=True, emoji='✅')]
+    current = copy(ctx.channel) if replace_cached_thread else ctx.channel
+
+    def rename_thread(**kwargs):
+        current.name = 'Revised question'
+        current.guild.get_thread.return_value = current
+
+    ctx.defer.side_effect = rename_thread
+    await cog.mark_as_solution.callback(cog, ctx, message)
+    assert not http.mock_calls
+
+    ctx.channel = current
+    ctx.defer.side_effect = None
+    await cog.mark_as_solution.callback(cog, ctx, message)
+    assert http.mock_calls == [
+        call.edit_channel(
+            4, name='[Solved] Revised question', applied_tags=[10, 12], archived=True, reason='Mark as Solution',
+        ),
+    ]
 
 
 @pytest.mark.asyncio

@@ -103,13 +103,17 @@ class SolutionsCog(discord.Cog):
                     await message.pin(reason='Mark as Solution')
                     rollback.push_async_callback(message.unpin, reason='Could not mark solution')
 
-                # Archive last so the message is still accessible for the reaction and pin.
-                await thread.edit(archived=True, reason='Mark as Solution', **fields)
-                rollback.pop_all()
+                # Gateway updates can change the title or tags while the reaction and pin are in flight.
+                current = thread.guild.get_thread(thread.id) or thread
+                if _solved_fields(current, _solved_tag(current)) != fields:
+                    result = 'The thread changed while marking the solution. Please try again.'
+                else:
+                    await current.edit(archived=True, reason='Mark as Solution', **fields)
+                    rollback.pop_all()
+                    result = 'Solution pinned and thread closed.'
         except discord.HTTPException as error:
-            await ctx.edit(content=f'Discord could not mark the solution (error {error.code}). Please try again.')
-        else:
-            await ctx.edit(content='Solution pinned and thread closed.')
+            result = f'Discord could not mark the solution (error {error.code}). Please try again.'
+        await ctx.edit(content=result)
 
 
 def setup(bot: discord.Bot):
