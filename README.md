@@ -25,6 +25,20 @@ platforms such as GitHub discussions/issues might be added in the future.
 |----------|----------------------------------------------------------|
 | /help    | Return help message, for a list of all possible commands |
 
+### Mark as Solution
+
+In an active Discord thread or forum post, right-click the answer and choose **Apps → Mark as Solution**.
+Only the thread creator or a member with **Manage Threads** in that channel can use it. Discord may show the
+command elsewhere in the server, but the bot rejects it outside threads.
+
+The bot reacts to the answer, pins it, prefixes the thread title with `[Solved]` and archives the thread
+without locking it. If the parent forum has a `solved` tag, the bot also applies it and uses its emoji.
+It matches tag names regardless of case, replaces an `unsolved` tag and keeps other tags. If adding the tag
+would exceed the five-tag limit, the bot asks you to make room before changing anything. Without a tag emoji,
+it uses the server's `:solved:` emoji or ✅.
+
+Grant the bot **Read Message History**, **Add Reactions**, **Pin Messages** and **Manage Threads** in the
+parent channel. This command requires no privileged intents and does not store message content.
 
 ## Instructions
 

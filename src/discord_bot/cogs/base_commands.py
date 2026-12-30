@@ -54,6 +54,9 @@ class BaseCommandsCog(discord.Cog):
         if not BaseCommandsCog.has_command_permissions(ctx=ctx, permissions=permissions):
             return ""
 
+        if isinstance(cmd, discord.MessageCommand):
+            return f"### Message → Apps → {cmd.name}\n{BaseCommandsCog.command_help_text(cmd=cmd)}\n\n"
+
         description = BaseCommandsCog.command_help_title(cmd=cmd, group_name=group_name)
         description += f"{BaseCommandsCog.command_help_text(cmd=cmd)}\n"
         description += BaseCommandsCog.command_options_help(options=cmd.options)
