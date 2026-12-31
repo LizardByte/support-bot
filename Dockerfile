@@ -7,6 +7,7 @@ ENV VIRTUAL_ENV=/opt/venv
 ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
 
 FROM base AS dependencies
+RUN apk add --no-cache git
 WORKDIR /app/
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \
@@ -17,7 +18,6 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
 
 FROM dependencies AS tests
 WORKDIR /workspace/
-RUN apk add --no-cache git
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \
     --mount=source=pyproject.toml,target=pyproject.toml \

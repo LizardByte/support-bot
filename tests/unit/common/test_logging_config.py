@@ -3,9 +3,11 @@ Unit tests for the logging configuration module.
 """
 
 # standard imports
+import asyncio
+from io import StringIO
 import logging
 import os
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 # lib imports
 import pytest
@@ -49,7 +51,7 @@ class TestDiscordHandler:
         assert handler._setup_complete is True
 
     def test_discord_handler_emit_not_setup(self):
-        """Test that emit does nothing if handler is not setup."""
+        """Defer delivery while the bot is starting."""
         handler = logging_config.DiscordHandler()
         record = logging.LogRecord(
             name="test",
@@ -61,59 +63,72 @@ class TestDiscordHandler:
             exc_info=None
         )
 
-        # Should not raise an error
         handler.emit(record)
+        assert len(handler._message_queue) == 1
 
-    def test_discord_handler_emit_sends_message(self):
-        """Test that emit sends a message to Discord."""
+    @pytest.mark.asyncio
+    async def test_discord_handler_emit_sends_message(self):
+        """Deliver queued and live embeds on the bot loop, retaining the original call site."""
         handler = logging_config.DiscordHandler()
-        mock_bot = Mock()
-        mock_bot.loop = None  # No event loop in test
-        mock_bot.async_send_message = Mock()
+        bot = Mock(loop=asyncio.get_running_loop(), async_send_message=AsyncMock())
+        record = logging.LogRecord("test", logging.WARNING, "test.py", 42, "Before %s", ("setup",), None, "start")
+        handler.handle(record)
+        record.args = ("mutation",)
+        handler.setup(bot, channel_id=123456789)
+        handler.handle(logging.LogRecord("test", logging.ERROR, "test.py", 43, "After setup", (), None, "run"))
 
-        handler.setup(mock_bot, channel_id=123456789)
-        handler.setFormatter(logging.Formatter("%(message)s"))
+        await asyncio.gather(*handler._pending_tasks)
+        calls = bot.async_send_message.await_args_list
+        assert len(calls) == 2
+        assert all(call.kwargs["channel_id"] == 123456789 for call in calls)
+        before, after = [call.kwargs["embed"] for call in calls]
+        assert before.title == "WARNING"
+        assert "[WARN] [test] [thread=" in before.description
+        assert "[test.py:42] Before setup" in before.description
+        assert [field.value for field in before.fields] == ["test", "test.py:42", "start"]
+        assert after.title == "ERROR"
+        assert "[test.py:43] After setup" in after.description
+        assert not handler._message_queue
+        assert not handler._pending_tasks
 
-        record = logging.LogRecord(
-            name="test",
-            level=logging.ERROR,
-            pathname="test.py",
-            lineno=42,
-            msg="Test error message",
-            args=(),
-            exc_info=None
-        )
+    @pytest.mark.asyncio
+    async def test_discord_worker_thread(self):
+        """Schedule messages produced outside the Discord event loop on that loop."""
+        handler = logging_config.DiscordHandler()
+        loop = asyncio.get_running_loop()
+        delivered = loop.create_future()
 
-        # The handler now uses asyncio, so we just verify it doesn't crash
-        # In actual usage, it will send the message asynchronously
-        with patch('discord.Embed'):
-            handler.emit(record)
+        async def send(*, channel_id, embed):
+            delivered.set_result((asyncio.get_running_loop(), channel_id, embed))
 
-        # The emit should not raise an exception even if bot.loop is None
-        # This is expected behavior - it will fail gracefully
+        handler.setup(Mock(loop=loop, async_send_message=send), channel_id=42)
+        record = logging.LogRecord("worker", logging.ERROR, "worker.py", 1, "Background", (), None)
+        await asyncio.to_thread(handler.handle, record)
+        sending_loop, channel, embed = await asyncio.wait_for(delivered, timeout=5)
+        assert sending_loop is loop
+        assert channel == 42
+        assert "[ERROR] [worker]" in embed.description
 
     def test_discord_handler_emit_handles_exceptions(self):
-        """Test that emit handles exceptions gracefully."""
+        """A stopped loop must not leak an unawaited coroutine or propagate an exception."""
         handler = logging_config.DiscordHandler()
-        mock_bot = Mock()
-        mock_bot.send_message = Mock(side_effect=Exception("Discord error"))
+        loop = asyncio.new_event_loop()
+        loop.close()
+        handler.setup(Mock(loop=loop, async_send_message=AsyncMock()), channel_id=123456789)
+        record = logging.LogRecord("test", logging.ERROR, "test.py", 1, "Test message", (), None)
+        with patch.object(handler, "handleError") as report:
+            handler.handle(record)
+        report.assert_called_once_with(record)
+        assert not handler._pending_tasks
 
-        handler.setup(mock_bot, channel_id=123456789)
-        handler.setFormatter(logging.Formatter("%(message)s"))
-
-        record = logging.LogRecord(
-            name="test",
-            level=logging.ERROR,
-            pathname="test.py",
-            lineno=1,
-            msg="Test message",
-            args=(),
-            exc_info=None
-        )
-
-        # Should handle the exception internally
-        with patch('discord.Embed'):
-            handler.emit(record)
+    def test_discord_description_limit(self):
+        """Keep the formatted message and both code fences inside the embed limit."""
+        handler = logging_config.DiscordHandler()
+        handler.handle(logging.LogRecord("test", logging.ERROR, "test.py", 1, "x" * 5000, (), None))
+        description = handler._message_queue[0].description
+        assert description.startswith("```\n")
+        assert description.endswith("…\n```")
+        assert len(description) <= 4096
 
     def test_discord_handler_queues_messages_before_setup(self):
         """Test that messages are queued before bot is ready."""
@@ -146,38 +161,19 @@ class TestDiscordHandler:
 
         # Verify messages were queued
         assert len(handler._message_queue) == 2
-        assert handler._message_queue[0] == record1
-        assert handler._message_queue[1] == record2
+        assert 'Message 1' in handler._message_queue[0].description
+        assert 'Message 2' in handler._message_queue[1].description
 
-    def test_discord_handler_flushes_queue_on_setup(self):
-        """Test that queued messages are sent when bot is setup."""
+    def test_discord_queue_continues_after_failed_send(self):
+        """A failure to schedule one startup warning should not drop the next one."""
         handler = logging_config.DiscordHandler()
-        handler.setFormatter(logging.Formatter("%(message)s"))
-
-        # Queue some messages
-        record = logging.LogRecord(
-            name="test",
-            level=logging.WARNING,
-            pathname="test.py",
-            lineno=1,
-            msg="Queued message",
-            args=(),
-            exc_info=None
-        )
-        handler.emit(record)
-
-        assert len(handler._message_queue) == 1
-
-        # Setup the handler
-        mock_bot = Mock()
-        mock_bot.loop = None
-        mock_bot.async_send_message = Mock()
-
-        with patch('discord.Embed'):
-            handler.setup(mock_bot, channel_id=123456789)
-
-        # Queue should be cleared after setup
-        assert len(handler._message_queue) == 0
+        for message in ("first", "second"):
+            handler.handle(logging.LogRecord("test", logging.WARNING, "test.py", 1, message, (), None))
+        with patch.object(handler, "_send_to_discord", side_effect=[RuntimeError, None]) as send:
+            handler.setup(Mock(), channel_id=42)
+        assert send.call_count == 2
+        assert "second" in send.call_args.args[0].description
+        assert not handler._message_queue
 
     def test_discord_handler_queue_size_limit(self):
         """Test that queue size is limited to prevent memory issues."""
@@ -198,7 +194,9 @@ class TestDiscordHandler:
             handler.emit(record)
 
         # Should not exceed max_queue_size
-        assert len(handler._message_queue) == handler._max_queue_size
+        assert len(handler._message_queue) == handler._max_queue_size == 50
+        assert "Message 0" in handler._message_queue[0].description
+        assert "Message 49" in handler._message_queue[-1].description
 
 
 class TestSetupLogging:
@@ -260,20 +258,35 @@ class TestSetupLogging:
         assert logging.getLogger('discord').level == logging.WARNING
         assert logging.getLogger('urllib3').level == logging.WARNING
         assert logging.getLogger('werkzeug').level == logging.INFO
+        assert logging.getLogger('discord.client').level == logging.INFO
+        for name in ('discord.http', 'discord.gateway', 'prawcore', 'praw'):
+            assert logging.getLogger(name).level == logging.WARNING
 
-    def test_setup_logging_with_colorlog(self, tmp_path):
-        """Test that setup_logging works without colorlog."""
-        # Create proper directory structure
-        logs_dir = tmp_path / "data" / "logs"
-        logs_dir.mkdir(parents=True)
-
-        with patch('src.common.logging_config.colorlog', None):
-            with patch('sys.stdout.isatty', return_value=True):
-                with patch('src.common.logging_config.os.path.dirname', return_value=str(tmp_path)):
-                    handler = logging_config.setup_logging(log_file="test-bot4.log")
-
-                # Should still work without colorlog
-                assert handler is not None
+    @pytest.mark.parametrize("tty", [False, True])
+    def test_shared_output(self, tmp_path, tty):
+        """Share the same record with stdout, the file and Discord. Only the terminal gets color."""
+        stream = StringIO()
+        with patch.object(stream, "isatty", return_value=tty), patch("sys.stdout", stream), \
+                patch.object(logging_config, "__file__", str(tmp_path / "src/common/logging_config.py")):
+            handler = logging_config.setup_logging()
+            log = logging.getLogger("bot.worker")
+            log.info("ordinary message")
+            log.warning("Café Ω\r\nsecond line")
+        content = (tmp_path / "data/logs/support-bot.log").read_bytes()
+        assert b"\r" not in content
+        assert b"\x1b" not in content
+        lines = content.decode("utf-8").splitlines()
+        assert lines[-2].endswith(" Café Ω")
+        assert lines[-1].endswith(" second line")
+        assert all("Z [WARN] [bot.worker] [thread=" in line for line in lines[-2:])
+        assert ("\x1b[" in stream.getvalue()) == tty
+        if not tty:
+            assert stream.getvalue() == content.decode("utf-8")
+        assert len(handler._message_queue) == 1
+        assert handler._message_queue[0].description == "```\n" + "\n".join(lines[-2:]) + "\n```"
+        file_handler = next(h for h in logging.getLogger().handlers if isinstance(h, logging.FileHandler))
+        assert file_handler.maxBytes == 10 * 1024 * 1024
+        assert file_handler.backupCount == 5
 
     def test_setup_logging_creates_rotating_file_handler(self, tmp_path):
         """Test that setup_logging creates a rotating file handler."""
@@ -434,7 +447,8 @@ class TestRotatingFileHandler:
                 h.flush()
 
         # Count backup files
-        backup_files = list(logs_dir.glob("backup-limit-test.log.*"))
-
-        # Should not exceed backup_count
-        assert len(backup_files) <= backup_count
+        backup_files = sorted(path.name for path in logs_dir.glob("backup-limit-test.*.log"))
+        assert backup_files == ["backup-limit-test.1.log", "backup-limit-test.2.log"]
+        for number, index in [(99, ""), (98, ".1"), (97, ".2")]:
+            data = (logs_dir / f"backup-limit-test{index}.log").read_text(encoding="utf-8")
+            assert f"message number {number} " in data
