@@ -649,26 +649,7 @@ wheels = [
 [[package]]
 name = "lizardbyte-common"
 version = "0.0.0"
-source = { url = "https://github.com/LizardByte/lizardbyte-common/archive/refs/tags/v2026.1231.201018.tar.gz" }
-sdist = { hash = "sha256:8f1a96231b9ab62384516ea409fbc23dbadebcff7888452682dc206e6c399bb6" }
-
-[package.metadata]
-requires-dist = [
-    { name = "babel", marker = "extra == 'locale'", specifier = "==2.19.0" },
-    { name = "clang-format", marker = "extra == 'lint-c'", specifier = "==23.1.8" },
-    { name = "cmakelang", marker = "extra == 'lint-c'", specifier = "==0.6.13" },
-    { name = "flake8", marker = "extra == 'lint-python'", specifier = "==7.5.0" },
-    { name = "gcovr", marker = "extra == 'test-c'", specifier = "==8.9" },
-    { name = "lizardbyte-common", extras = ["c"], marker = "extra == 'dev'" },
-    { name = "lizardbyte-common", extras = ["lint-c"], marker = "extra == 'c'" },
-    { name = "lizardbyte-common", extras = ["lint-python"], marker = "extra == 'dev'" },
-    { name = "lizardbyte-common", extras = ["locale"], marker = "extra == 'c'" },
-    { name = "lizardbyte-common", extras = ["test-c"], marker = "extra == 'c'" },
-    { name = "lizardbyte-common", extras = ["test-python"], marker = "extra == 'dev'" },
-    { name = "pytest", marker = "extra == 'test-python'", specifier = "==9.2.0" },
-    { name = "pytest-cov", marker = "extra == 'test-python'", specifier = "==7.1.0" },
-]
-provides-extras = ["dev", "c", "lint-c", "lint-python", "locale", "test-c", "test-python"]
+source = { git = "https://github.com/LizardByte/lizardbyte-common.git?tag=v2026.1231.201018#fb225cbb21eaf9595acd14ac865bd1c669815932" }
 
 [[package]]
 name = "markupsafe"
@@ -1152,7 +1133,7 @@ requires-dist = [
     { name = "flask-wtf", specifier = "==1.3.0" },
     { name = "gitpython", specifier = "==3.2.1" },
     { name = "libgravatar", specifier = "==1.0.4" },
-    { name = "lizardbyte-common", url = "https://github.com/LizardByte/lizardbyte-common/archive/refs/tags/v2026.1231.201018.tar.gz" },
+    { name = "lizardbyte-common", git = "https://github.com/LizardByte/lizardbyte-common.git?tag=v2026.1231.201018" },
     { name = "mistletoe", specifier = "==1.6.0" },
     { name = "praw", specifier = "==8.0.3" },
     { name = "py-cord", specifier = "==2.8.1" },

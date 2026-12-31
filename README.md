@@ -107,7 +107,7 @@ notifications during startup. Long messages are shortened for Discord only. The 
 
 ### Install
 
-Install the project and its dependencies:
+Install Git, then use uv to install the project and its dependencies:
 
 ```bash
 uv sync --locked
