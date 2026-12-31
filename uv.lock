@@ -649,8 +649,8 @@ wheels = [
 [[package]]
 name = "lizardbyte-common"
 version = "0.0.0"
-source = { url = "https://github.com/LizardByte/lizardbyte-common/archive/40b14d53f5eb38ff1c8a6495a10411a8b341d45e.tar.gz" }
-sdist = { hash = "sha256:c16dc24e05b435907dbcd587475b3a1d8ebdfae533dfb9f1524e9989a7f88214" }
+source = { url = "https://github.com/LizardByte/lizardbyte-common/archive/refs/tags/v2026.1231.201018.tar.gz" }
+sdist = { hash = "sha256:8f1a96231b9ab62384516ea409fbc23dbadebcff7888452682dc206e6c399bb6" }
 
 [package.metadata]
 requires-dist = [
@@ -1152,7 +1152,7 @@ requires-dist = [
     { name = "flask-wtf", specifier = "==1.3.0" },
     { name = "gitpython", specifier = "==3.2.1" },
     { name = "libgravatar", specifier = "==1.0.4" },
-    { name = "lizardbyte-common", url = "https://github.com/LizardByte/lizardbyte-common/archive/40b14d53f5eb38ff1c8a6495a10411a8b341d45e.tar.gz" },
+    { name = "lizardbyte-common", url = "https://github.com/LizardByte/lizardbyte-common/archive/refs/tags/v2026.1231.201018.tar.gz" },
     { name = "mistletoe", specifier = "==1.6.0" },
     { name = "praw", specifier = "==8.0.3" },
     { name = "py-cord", specifier = "==2.8.1" },
