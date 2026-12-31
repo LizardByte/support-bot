@@ -96,6 +96,15 @@ parent channel. This command requires no privileged intents and does not store m
 | SUPPORT_COMMANDS_REPO            | False    | `https://github.com/LizardByte/support-bot-commands` | Repository for support commands.                                                           |
 | SUPPORT_COMMANDS_BRANCH          | False    | `master`                                             | Branch for support commands.                                                               |
 
+### Logging
+
+The bot writes the same UTC log records to stdout and `data/logs/support-bot.log`. Only terminal output uses color.
+Files use UTF-8 and LF. At 10 MiB, rotation keeps the five most recent backups as `support-bot.1.log` through
+`support-bot.5.log`. Older `support-bot.log.1` style backups are left untouched.
+
+Set `DISCORD_LOG_CHANNEL_ID` to a private channel to receive warnings and errors. The bot queues the first 50
+notifications during startup. Long messages are shortened for Discord only. The log file retains the complete message.
+
 ### Install
 
 Install the project and its dependencies:

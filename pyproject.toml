@@ -21,12 +21,12 @@ classifiers = [
 ]
 
 dependencies = [
-    "colorlog==6.12.0",
     "cryptography==51.0.1",
     "Flask==3.1.3",
     "Flask-WTF==1.3.0",
     "GitPython==3.2.1",
     "libgravatar==1.0.4",
+    "lizardbyte-common @ https://github.com/LizardByte/lizardbyte-common/archive/40b14d53f5eb38ff1c8a6495a10411a8b341d45e.tar.gz",
     "mistletoe==1.6.0",
     "praw==8.0.3",
     "py-cord==2.8.1",
@@ -50,6 +50,10 @@ dev = [
 Homepage = "https://github.com/LizardByte/support-bot"
 Repository = "https://github.com/LizardByte/support-bot"
 Issues = "https://github.com/LizardByte/support-bot/issues"
+
+[tool.uv]
+# Only the pinned shared library needs a source build in the wheel-only installs.
+no-binary-package = ["lizardbyte-common"]
 
 [tool.setuptools]
 packages = ["src"]
