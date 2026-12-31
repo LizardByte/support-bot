@@ -273,9 +273,11 @@ class TestSetupLogging:
             log.info("ordinary message")
             log.warning("Café Ω\r\nsecond line")
         content = (tmp_path / "data/logs/support-bot.log").read_bytes()
-        assert b"\r" not in content and b"\x1b" not in content
+        assert b"\r" not in content
+        assert b"\x1b" not in content
         lines = content.decode("utf-8").splitlines()
-        assert lines[-2].endswith(" Café Ω") and lines[-1].endswith(" second line")
+        assert lines[-2].endswith(" Café Ω")
+        assert lines[-1].endswith(" second line")
         assert all("Z [WARN] [bot.worker] [thread=" in line for line in lines[-2:])
         assert ("\x1b[" in stream.getvalue()) == tty
         if not tty:
